@@ -17,8 +17,10 @@ RUN go mod download
 
 # Copy source and build server binary.
 COPY . .
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# Set automatically by BuildKit from --platform; do not give these defaults,
+# a default overrides the platform value (e.g. amd64 binaries in an s390x image).
+ARG TARGETOS
+ARG TARGETARCH
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/server
 

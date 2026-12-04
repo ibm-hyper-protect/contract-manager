@@ -570,7 +570,7 @@ const openAPISpecJSON = `{
                         "contract_go_version": { "type": "string", "example": "v2.19.0" },
                         "openssl_version": { "type": "string", "example": "3.0.2" },
                         "go_version": { "type": "string", "example": "go1.26.1" },
-                        "platform": { "type": "string", "example": "linux/amd64" }
+                        "platform": { "type": "string", "example": "linux/s390x" }
                       }
                     }
                   }
