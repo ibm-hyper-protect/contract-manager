@@ -1,0 +1,217 @@
+# Copyright (c) 2026 IBM Corp.
+# All rights reserved.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Contract Manager - Release
+
+on:
+  workflow_run:
+    workflows:
+      - "Contract Manager - Build & Test"
+    branches:
+      - main
+    types:
+      - completed
+
+  workflow_dispatch:
+    inputs:
+      dryRun:
+        description: 'Dry-Run'
+        default: 'true'
+        required: false
+
+env:
+  # Currently no way to detect automatically
+  DEFAULT_BRANCH: main
+  GO_VERSION: 1.27.4 # renovate: datasource=golang-version depName=golang
+  NODE_VERSION: 25.5.0
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+jobs:
+  release:
+    if: |
+      github.repository == 'ibm-hyper-protect/contract-manager' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        !contains(github.event.workflow_run.head_commit.message, '[skip ci]')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+
+      - name: Cache Node modules
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-node-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-
+
+      - name: Install cyclonedx-gomod
+        run: |
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@latest
+          echo "$HOME/go/bin" >> $GITHUB_PATH
+
+      - name: Determine dry run mode
+        id: dry_run
+        run: |
+          dry_run=true
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ github.event.inputs.dryRun }}" != "true" ]]; then
+            dry_run=false
+          elif [[ "${{ github.ref }}" == "refs/heads/${{ env.DEFAULT_BRANCH }}" ]]; then
+            dry_run=false
+          elif [[ "${{ github.ref }}" =~ ^refs/heads/v[0-9]+(\.[0-9]+)?$ ]]; then
+            dry_run=false
+          fi
+          echo "dry_run=$dry_run" >> $GITHUB_OUTPUT
+
+      - name: Get previous Git tag
+        id: previous_tag
+        run: |
+          echo "tag=$(git describe --tags --abbrev=0 2>/dev/null || echo "")" >> $GITHUB_OUTPUT
+
+      - name: Semantic Release
+        run: |
+          if [[ "${{ steps.dry_run.outputs.dry_run }}" == "true" ]]; then
+            npx -p @semantic-release/changelog \
+                -p @semantic-release/git \
+                -p @semantic-release/github \
+                -p "conventional-changelog-conventionalcommits@7" \
+                -p semantic-release \
+                semantic-release --dry-run
+          else
+            npx -p @semantic-release/changelog \
+                -p @semantic-release/git \
+                -p @semantic-release/github \
+                -p "conventional-changelog-conventionalcommits@7" \
+                -p semantic-release \
+                semantic-release
+          fi
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Get latest Git tag
+        id: get_tag
+        if: steps.dry_run.outputs.dry_run == 'false'
+        env:
+          PREVIOUS_TAG: ${{ steps.previous_tag.outputs.tag }}
+        run: |
+          tag=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+          if [ -z "$tag" ]; then
+            echo "No tags found in repository"
+            exit 1
+          fi
+          echo "tag=$tag" >> $GITHUB_OUTPUT
+          # Only publish the image when semantic-release created a new tag.
+          if [ "$tag" != "$PREVIOUS_TAG" ]; then
+            echo "new_release=true" >> $GITHUB_OUTPUT
+          else
+            echo "new_release=false" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Generate SBOM
+        id: generate_sbom
+        if: steps.dry_run.outputs.dry_run == 'false'
+        run: |
+          sbom_file="contract-manager-${{ steps.get_tag.outputs.tag }}.sbom.json"
+          cyclonedx-gomod mod -licenses -json -output "$sbom_file"
+          echo "sbom_file=$sbom_file" >> $GITHUB_OUTPUT
+
+      - name: Append contributors section to GitHub Release
+        if: steps.dry_run.outputs.dry_run == 'false'
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.get_tag.outputs.tag }}
+          generate_release_notes: true
+          append_body: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload SBOM to GitHub Release
+        if: steps.dry_run.outputs.dry_run == 'false'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ steps.generate_sbom.outputs.sbom_file }}
+          tag_name: ${{ steps.get_tag.outputs.tag }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ── s390x container image ─────────────────────────────────────
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        if: steps.get_tag.outputs.new_release == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image version
+        id: image_version
+        if: steps.get_tag.outputs.new_release == 'true'
+        env:
+          TAG: ${{ steps.get_tag.outputs.tag }}
+        run: |
+          echo "version=${TAG#v}" >> $GITHUB_OUTPUT
+
+      - name: Build and push s390x image
+        if: steps.get_tag.outputs.new_release == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/s390x
+          push: true
+          tags: |
+            ${{ env.IMAGE_NAME }}:${{ steps.image_version.outputs.version }}
+            ${{ env.IMAGE_NAME }}:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.image_version.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=s390x
+          cache-to: type=gha,scope=s390x,mode=max
+
+      # Dry runs still prove the image builds, without pushing.
+      - name: Build s390x image (dry run, no push)
+        if: steps.dry_run.outputs.dry_run == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/s390x
+          push: false
+          cache-from: type=gha,scope=s390x
