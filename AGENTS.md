@@ -11,6 +11,7 @@ go vet ./... && gofmt -l .
 ./scripts/generate-repository.sh                 # sqlc generate + license-header carry-over (use this, not bare `sqlc generate`)
 ```
 - DB-backed tests skip unless `TEST_DATABASE_URL` is set (`internal/service/user_key_service_test.go`, `internal/handler/*integration_test.go`). Some contract tests skip without `openssl`.
+- `scripts/bring_up.sh [dir]` clones the repo, generates random `POSTGRES_PASSWORD`/`ADMIN_PASSWORD` into `.env` (from `.env.example`) and starts the compose stack; use it instead of hand-rolling setup. Latest migration is 021.
 - Schema migrations are NOT applied by the server. They are applied by the `migrate` service in `compose/docker-compose.yaml` (golang-migrate, `migrations/NNN_*.{up,down}.sql`). SQLC reads `migrations/` as its schema. `migrations/README.md` is stale (mentions `backend/` paths, stops at 013).
 
 ## Stack
