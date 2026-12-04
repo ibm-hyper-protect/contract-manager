@@ -1,3 +1,8 @@
+## <small>1.0.1 (2026-12-04)</small>
+
+* Merge branch 'main' of github.com-Sashwat-K:ibm-hyper-protect/contract-manager ([13ac5a6](https://github.com/ibm-hyper-protect/contract-manager/commit/13ac5a6))
+* fix: s390x docker image ([e645be7](https://github.com/ibm-hyper-protect/contract-manager/commit/e645be7))
+
 ## 1.0.0 (2026-12-04)
 
 * feat: add compliance files ([dd4408b](https://github.com/ibm-hyper-protect/contract-manager/commit/dd4408b))
