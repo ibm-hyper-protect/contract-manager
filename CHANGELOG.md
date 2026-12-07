@@ -1,3 +1,8 @@
+## <small>1.1.1 (2026-12-07)</small>
+
+* chore(deps): update postgres docker tag to v19 (#38) ([5609d82](https://github.com/ibm-hyper-protect/contract-manager/commit/5609d82)), closes [#38](https://github.com/ibm-hyper-protect/contract-manager/issues/38)
+* fix(deps): update module golang.org/x/crypto to v0.60.0 (#44) ([b04285b](https://github.com/ibm-hyper-protect/contract-manager/commit/b04285b)), closes [#44](https://github.com/ibm-hyper-protect/contract-manager/issues/44)
+
 ## 1.1.0 (2026-12-07)
 
 * feat: add SBOM for docker image ([df7bc00](https://github.com/ibm-hyper-protect/contract-manager/commit/df7bc00))
