@@ -1,3 +1,7 @@
+## 1.1.0 (2026-12-07)
+
+* feat: add SBOM for docker image ([df7bc00](https://github.com/ibm-hyper-protect/contract-manager/commit/df7bc00))
+
 ## <small>1.0.1 (2026-12-04)</small>
 
 * Merge branch 'main' of github.com-Sashwat-K:ibm-hyper-protect/contract-manager ([13ac5a6](https://github.com/ibm-hyper-protect/contract-manager/commit/13ac5a6))
