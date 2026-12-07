@@ -196,6 +196,9 @@ jobs:
           context: .
           platforms: linux/s390x
           push: true
+          # SBOM is published as a release asset instead; skip buildx attestations
+          # so no unknown/unknown manifest lands in GHCR.
+          provenance: false
           tags: |
             ${{ env.IMAGE_NAME }}:${{ steps.image_version.outputs.version }}
             ${{ env.IMAGE_NAME }}:latest
@@ -205,6 +208,31 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=s390x
           cache-to: type=gha,scope=s390x,mode=max
+
+      # Image-level SBOM: complements the module-level SBOM generated earlier
+      # in this job by covering the pushed image's layers (base image packages
+      # + app). Syft reads the layers from the registry, so the s390x
+      # architecture is not a problem on the x86_64 runner.
+      - name: Generate Docker image SBOM
+        id: generate_image_sbom
+        if: steps.get_tag.outputs.new_release == 'true'
+        env:
+          SYFT_VERSION: v1.57.2 # renovate: datasource=github-releases depName=anchore/syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin "$SYFT_VERSION"
+          sbom_file="contract-manager-docker-image-${{ steps.get_tag.outputs.tag }}.sbom.json"
+          syft "registry:${IMAGE_NAME}:${{ steps.image_version.outputs.version }}" \
+            -o cyclonedx-json --output-file "$sbom_file"
+          echo "sbom_file=$sbom_file" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Docker image SBOM to GitHub Release
+        if: steps.get_tag.outputs.new_release == 'true'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: ${{ steps.generate_image_sbom.outputs.sbom_file }}
+          tag_name: ${{ steps.get_tag.outputs.tag }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # Dry runs still prove the image builds, without pushing.
       - name: Build s390x image (dry run, no push)
